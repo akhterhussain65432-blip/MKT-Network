@@ -67,7 +67,9 @@ import com.example.R
 import com.example.auth.onGoogleSignInClicked
 import com.example.auth.registerWithEmailPassword
 import com.example.auth.signInWithEmailPassword
+import com.example.data.LocalSessionStore
 import com.example.data.PendingRegistration
+import com.example.data.UserProfile
 import com.example.i18n.LocalAppStrings
 import com.example.ui.components.GoldWordmark
 import com.example.ui.components.LanguageChipButton
@@ -89,11 +91,20 @@ fun RegisterScreen(
     onNavigateToLogin: () -> Unit,
     onPrepareRegistration: (PendingRegistration) -> Unit,
     onOpenLanguagePicker: () -> Unit,
-    onAuthSuccess: () -> Unit
+    onAuthSuccess: () -> Unit,
+    firebaseAvailable: Boolean = true,
+    localStore: LocalSessionStore? = null,
+    onLocalAuthSuccess: ((UserProfile) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember { CredentialManager.create(context) }
+    val credentialManager = remember(context) {
+        try {
+            CredentialManager.create(context)
+        } catch (_: Throwable) {
+            null
+        }
+    }
     val strings = LocalAppStrings.current
 
     var fullName by remember { mutableStateOf("") }
@@ -110,49 +121,43 @@ fun RegisterScreen(
     val anyLoading = isEmailLoading || isGoogleLoading
 
     MktBackdrop(showConstellation = true) {
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End
             ) {
                 LanguageChipButton(onClick = onOpenLanguagePicker)
             }
 
-            Box(
+            Column(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(top = 52.dp),
-                contentAlignment = Alignment.Center
+                    .fillMaxWidth()
+                    .widthIn(max = 520.dp)
+                    .padding(horizontal = 2.dp, vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = 520.dp)
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 22.dp, vertical = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                MktCoinAvatar(size = 68.dp, ringWidth = 2.dp)
+                Spacer(modifier = Modifier.height(8.dp))
+                GoldWordmark(text = stringResource(id = R.string.app_name), fontSizeSp = 22f)
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                MktGlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(18.dp)
                 ) {
-                    MktCoinAvatar(size = 76.dp, ringWidth = 2.5.dp)
-                    Spacer(modifier = Modifier.height(10.dp))
-                    GoldWordmark(text = stringResource(id = R.string.app_name), fontSizeSp = 23f)
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    MktGlassCard(
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        contentPadding = PaddingValues(20.dp)
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
                             Text(
                                 text = strings.registerTitle,
                                 style = MaterialTheme.typography.headlineMedium,
@@ -310,21 +315,34 @@ fun RegisterScreen(
                                                     referralCode = referralCode.trim()
                                                 )
                                             )
-                                            isEmailLoading = true
-                                            registerWithEmailPassword(
-                                                fullName = cleanName,
-                                                email = cleanEmail,
-                                                password = password,
-                                                scope = scope,
-                                                onAuthSuccess = {
-                                                    isEmailLoading = false
-                                                    onAuthSuccess()
-                                                },
-                                                onAuthError = { msg ->
-                                                    isEmailLoading = false
-                                                    errorMessage = msg
+                                            if (!firebaseAvailable && localStore != null) {
+                                                localStore.register(
+                                                    fullName = cleanName,
+                                                    email = cleanEmail,
+                                                    password = password,
+                                                    referralCode = referralCode.trim()
+                                                ).onSuccess { profile ->
+                                                    onLocalAuthSuccess?.invoke(profile)
+                                                }.onFailure { err ->
+                                                    errorMessage = err.localizedMessage ?: "Registration failed."
                                                 }
-                                            )
+                                            } else {
+                                                isEmailLoading = true
+                                                registerWithEmailPassword(
+                                                    fullName = cleanName,
+                                                    email = cleanEmail,
+                                                    password = password,
+                                                    scope = scope,
+                                                    onAuthSuccess = {
+                                                        isEmailLoading = false
+                                                        onAuthSuccess()
+                                                    },
+                                                    onAuthError = { msg ->
+                                                        isEmailLoading = false
+                                                        errorMessage = msg
+                                                    }
+                                                )
+                                            }
                                         }
                                     }
                                 },
@@ -340,6 +358,10 @@ fun RegisterScreen(
                                 isLoading = isGoogleLoading,
                                 enabled = !anyLoading,
                                 onClick = {
+                                    if (!firebaseAvailable || credentialManager == null) {
+                                        errorMessage = "Google Sign-In needs Firebase setup. Please register with Email & Password above."
+                                        return@GoogleContinueButton
+                                    }
                                     errorMessage = null
                                     onPrepareRegistration(
                                         PendingRegistration(
@@ -368,7 +390,7 @@ fun RegisterScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -391,21 +413,31 @@ fun RegisterScreen(
                             color = GoldPrimary
                         )
                     }
+
+                    Spacer(modifier = Modifier.height(24.dp))
                 }
             }
         }
-    }
 }
 
 @Composable
 fun LoginScreen(
     onNavigateToRegister: () -> Unit,
     onOpenLanguagePicker: () -> Unit,
-    onAuthSuccess: () -> Unit
+    onAuthSuccess: () -> Unit,
+    firebaseAvailable: Boolean = true,
+    localStore: LocalSessionStore? = null,
+    onLocalAuthSuccess: ((UserProfile) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember { CredentialManager.create(context) }
+    val credentialManager = remember(context) {
+        try {
+            CredentialManager.create(context)
+        } catch (_: Throwable) {
+            null
+        }
+    }
     val strings = LocalAppStrings.current
 
     var email by remember { mutableStateOf("") }
@@ -418,49 +450,43 @@ fun LoginScreen(
     val anyLoading = isEmailLoading || isGoogleLoading
 
     MktBackdrop(showConstellation = true) {
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End
             ) {
                 LanguageChipButton(onClick = onOpenLanguagePicker)
             }
 
-            Box(
+            Column(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(top = 52.dp),
-                contentAlignment = Alignment.Center
+                    .fillMaxWidth()
+                    .widthIn(max = 520.dp)
+                    .padding(horizontal = 2.dp, vertical = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = 520.dp)
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 22.dp, vertical = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                MktCoinAvatar(size = 82.dp, ringWidth = 2.dp)
+                Spacer(modifier = Modifier.height(10.dp))
+                GoldWordmark(text = stringResource(id = R.string.app_name), fontSizeSp = 24f)
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                MktGlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(18.dp)
                 ) {
-                    MktCoinAvatar(size = 92.dp, ringWidth = 2.5.dp)
-                    Spacer(modifier = Modifier.height(12.dp))
-                    GoldWordmark(text = stringResource(id = R.string.app_name), fontSizeSp = 26f)
-
-                    Spacer(modifier = Modifier.height(20.dp))
-
-                    MktGlassCard(
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        contentPadding = PaddingValues(22.dp)
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
                             Text(
                                 text = strings.loginTitle,
                                 style = MaterialTheme.typography.headlineMedium,
@@ -541,20 +567,31 @@ fun LoginScreen(
                                             errorMessage = "Please enter your password."
                                         else -> {
                                             errorMessage = null
-                                            isEmailLoading = true
-                                            signInWithEmailPassword(
-                                                email = cleanEmail,
-                                                password = password,
-                                                scope = scope,
-                                                onAuthSuccess = {
-                                                    isEmailLoading = false
-                                                    onAuthSuccess()
-                                                },
-                                                onAuthError = { msg ->
-                                                    isEmailLoading = false
-                                                    errorMessage = msg
+                                            if (!firebaseAvailable && localStore != null) {
+                                                localStore.login(
+                                                    email = cleanEmail,
+                                                    password = password
+                                                ).onSuccess { profile ->
+                                                    onLocalAuthSuccess?.invoke(profile)
+                                                }.onFailure { err ->
+                                                    errorMessage = err.localizedMessage ?: "Login failed."
                                                 }
-                                            )
+                                            } else {
+                                                isEmailLoading = true
+                                                signInWithEmailPassword(
+                                                    email = cleanEmail,
+                                                    password = password,
+                                                    scope = scope,
+                                                    onAuthSuccess = {
+                                                        isEmailLoading = false
+                                                        onAuthSuccess()
+                                                    },
+                                                    onAuthError = { msg ->
+                                                        isEmailLoading = false
+                                                        errorMessage = msg
+                                                    }
+                                                )
+                                            }
                                         }
                                     }
                                 },
@@ -570,6 +607,10 @@ fun LoginScreen(
                                 isLoading = isGoogleLoading,
                                 enabled = !anyLoading,
                                 onClick = {
+                                    if (!firebaseAvailable || credentialManager == null) {
+                                        errorMessage = "Google Sign-In needs Firebase setup. Please login with Email & Password above."
+                                        return@GoogleContinueButton
+                                    }
                                     errorMessage = null
                                     isGoogleLoading = true
                                     onGoogleSignInClicked(
@@ -592,7 +633,7 @@ fun LoginScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -615,10 +656,11 @@ fun LoginScreen(
                             color = GoldPrimary
                         )
                     }
+
+                    Spacer(modifier = Modifier.height(24.dp))
                 }
             }
         }
-    }
 }
 
 @Composable

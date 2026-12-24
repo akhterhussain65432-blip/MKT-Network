@@ -74,10 +74,13 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.auth.attemptAutoSignIn
 import com.example.auth.signOutFromApp
+import com.example.data.FirebaseAvailability
+import com.example.data.LocalSessionStore
 import com.example.data.MktRepository
 import com.example.data.PendingRegistration
 import com.example.data.UiState
 import com.example.data.UserProfile
+import com.example.ui.LocalMktShell
 import com.example.i18n.AppStrings
 import com.example.i18n.LanguagePrefs
 import com.example.i18n.LocalAppLanguage
@@ -146,7 +149,15 @@ private enum class MainTab(
 private fun MktNetworkApp() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember { CredentialManager.create(context) }
+    val firebaseReady = remember(context) { FirebaseAvailability.isAvailable(context) }
+    val localStore = remember(context) { LocalSessionStore(context) }
+    val credentialManager = remember(context) {
+        try {
+            CredentialManager.create(context)
+        } catch (_: Throwable) {
+            null
+        }
+    }
 
     var languageCode by remember { mutableStateOf(LanguagePrefs.loadLanguageCode(context)) }
     val activeLanguage = remember(languageCode) { findLanguage(languageCode) }
@@ -156,25 +167,43 @@ private fun MktNetworkApp() {
     var showSplash by remember { mutableStateOf(true) }
     var authRoute by remember { mutableStateOf(AuthRoute.REGISTER) }
     var pendingRegistration by remember { mutableStateOf<PendingRegistration?>(null) }
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
 
-    DisposableEffect(Unit) {
-        val listener = FirebaseAuth.AuthStateListener { auth ->
-            currentUser = auth.currentUser
-        }
-        Firebase.auth.addAuthStateListener(listener)
-        onDispose { Firebase.auth.removeAuthStateListener(listener) }
+    var currentUser by remember {
+        mutableStateOf(
+            if (firebaseReady) {
+                try { Firebase.auth.currentUser } catch (_: Throwable) { null }
+            } else null
+        )
+    }
+    var localProfile by remember {
+        mutableStateOf(
+            if (!firebaseReady && localStore.isSignedIn()) localStore.loadProfile() else null
+        )
     }
 
-    LaunchedEffect(Unit) {
-        if (Firebase.auth.currentUser == null) {
-            attemptAutoSignIn(
-                context = context,
-                credentialManager = credentialManager,
-                scope = scope,
-                onAuthSuccess = { currentUser = Firebase.auth.currentUser },
-                onUnauthenticated = { }
-            )
+    if (firebaseReady) {
+        DisposableEffect(Unit) {
+            val auth = try { Firebase.auth } catch (_: Throwable) { null }
+            val listener = FirebaseAuth.AuthStateListener { fa ->
+                currentUser = fa.currentUser
+            }
+            auth?.addAuthStateListener(listener)
+            onDispose { auth?.removeAuthStateListener(listener) }
+        }
+
+        LaunchedEffect(Unit) {
+            val alreadyIn = try { Firebase.auth.currentUser != null } catch (_: Throwable) { false }
+            if (!alreadyIn && credentialManager != null) {
+                attemptAutoSignIn(
+                    context = context,
+                    credentialManager = credentialManager,
+                    scope = scope,
+                    onAuthSuccess = {
+                        currentUser = try { Firebase.auth.currentUser } catch (_: Throwable) { null }
+                    },
+                    onUnauthenticated = { }
+                )
+            }
         }
     }
 
@@ -198,6 +227,51 @@ private fun MktNetworkApp() {
 
         if (showSplash) {
             SplashScreen(onFinished = { showSplash = false })
+        } else if (!firebaseReady) {
+            val activeLocal = localProfile
+            if (activeLocal == null) {
+                Crossfade(
+                    targetState = authRoute,
+                    animationSpec = tween(260),
+                    label = "localAuthCrossfade"
+                ) { route ->
+                    when (route) {
+                        AuthRoute.REGISTER -> RegisterScreen(
+                            onNavigateToLogin = { authRoute = AuthRoute.LOGIN },
+                            onPrepareRegistration = { pendingRegistration = it },
+                            onOpenLanguagePicker = { showLanguagePicker = true },
+                            onAuthSuccess = { },
+                            firebaseAvailable = false,
+                            localStore = localStore,
+                            onLocalAuthSuccess = { localProfile = it }
+                        )
+                        AuthRoute.LOGIN -> {
+                            BackHandler { authRoute = AuthRoute.REGISTER }
+                            LoginScreen(
+                                onNavigateToRegister = { authRoute = AuthRoute.REGISTER },
+                                onOpenLanguagePicker = { showLanguagePicker = true },
+                                onAuthSuccess = { },
+                                firebaseAvailable = false,
+                                localStore = localStore,
+                                onLocalAuthSuccess = { localProfile = it }
+                            )
+                        }
+                    }
+                }
+            } else {
+                key(activeLocal.userId) {
+                    LocalMktShell(
+                        store = localStore,
+                        initialProfile = activeLocal,
+                        onOpenLanguagePicker = { showLanguagePicker = true },
+                        onLogout = {
+                            localStore.logout()
+                            localProfile = null
+                            authRoute = AuthRoute.LOGIN
+                        }
+                    )
+                }
+            }
         } else {
             val user = currentUser
             if (user == null) {
@@ -211,14 +285,18 @@ private fun MktNetworkApp() {
                             onNavigateToLogin = { authRoute = AuthRoute.LOGIN },
                             onPrepareRegistration = { pendingRegistration = it },
                             onOpenLanguagePicker = { showLanguagePicker = true },
-                            onAuthSuccess = { currentUser = Firebase.auth.currentUser }
+                            onAuthSuccess = {
+                                currentUser = try { Firebase.auth.currentUser } catch (_: Throwable) { null }
+                            }
                         )
                         AuthRoute.LOGIN -> {
                             BackHandler { authRoute = AuthRoute.REGISTER }
                             LoginScreen(
                                 onNavigateToRegister = { authRoute = AuthRoute.REGISTER },
                                 onOpenLanguagePicker = { showLanguagePicker = true },
-                                onAuthSuccess = { currentUser = Firebase.auth.currentUser }
+                                onAuthSuccess = {
+                                    currentUser = try { Firebase.auth.currentUser } catch (_: Throwable) { null }
+                                }
                             )
                         }
                     }
@@ -233,11 +311,16 @@ private fun MktNetworkApp() {
                         onLogout = {
                             pendingRegistration = null
                             authRoute = AuthRoute.LOGIN
-                            signOutFromApp(
-                                credentialManager = credentialManager,
-                                scope = scope,
-                                onSignOutComplete = { currentUser = null }
-                            )
+                            if (credentialManager != null) {
+                                signOutFromApp(
+                                    credentialManager = credentialManager,
+                                    scope = scope,
+                                    onSignOutComplete = { currentUser = null }
+                                )
+                            } else {
+                                try { Firebase.auth.signOut() } catch (_: Throwable) { }
+                                currentUser = null
+                            }
                         }
                     )
                 }

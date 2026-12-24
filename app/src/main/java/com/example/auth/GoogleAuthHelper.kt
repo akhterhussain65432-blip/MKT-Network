@@ -57,7 +57,13 @@ fun attemptAutoSignIn(
     onAuthSuccess: () -> Unit,
     onUnauthenticated: () -> Unit
 ) {
-    if (Firebase.auth.currentUser != null) {
+    val isAlreadySignedIn = try {
+        Firebase.auth.currentUser != null
+    } catch (_: Throwable) {
+        onUnauthenticated()
+        return
+    }
+    if (isAlreadySignedIn) {
         onAuthSuccess()
         return
     }
@@ -149,7 +155,11 @@ fun signOutFromApp(
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to clear credential state: ${e.message}")
             } finally {
-                Firebase.auth.signOut()
+                try {
+                    Firebase.auth.signOut()
+                } catch (e: Throwable) {
+                    Log.w(TAG, "Firebase signOut skipped: ${e.message}")
+                }
                 onSignOutComplete()
             }
         }
