@@ -1,0 +1,235 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidReferralCodeStr(code) {
+      return code is string && code.size() >= 4 && code.size() <= 16 && code.matches('^[A-Z0-9]+$');
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 80 &&
+             data.email is string && data.email.size() <= 160 &&
+             isValidReferralCodeStr(data.referralCode) &&
+             (!('referredByCode' in data) || (data.referredByCode is string && data.referredByCode.size() <= 16)) &&
+             (data.balance is number) && data.balance >= 0 && data.balance <= 10000000 &&
+             (data.totalMined is number) && data.totalMined >= 0 && data.totalMined <= 10000000 &&
+             (data.teamEarnings is number) && data.teamEarnings >= 0 && data.teamEarnings <= 10000000 &&
+             data.miningActive is bool &&
+             data.miningStartedAtMs is int && data.miningStartedAtMs >= 0 &&
+             data.miningEndsAtMs is int && data.miningEndsAtMs >= 0 &&
+             data.lastClaimedAtMs is int && data.lastClaimedAtMs >= 0 &&
+             data.totalSessionsCompleted is int && data.totalSessionsCompleted >= 0 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidReferralCodeDoc(data, code) {
+      return data.code == code &&
+             isValidReferralCodeStr(data.code) &&
+             data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 80 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidTeamMember(data) {
+      return data.memberUid is string && data.memberUid.size() >= 1 && data.memberUid.size() <= 128 &&
+             data.memberName is string && data.memberName.size() >= 1 && data.memberName.size() <= 80 &&
+             data.active is bool &&
+             (data.bonusEarned is number) && data.bonusEarned >= 0 && data.bonusEarned <= 5.0 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidMiningSession(data, userId) {
+      return data.userId == userId &&
+             (data.amount is number) && data.amount > 0 && data.amount <= 2.0 &&
+             data.startedAtMs is int && data.startedAtMs >= 0 &&
+             data.completedAtMs is int && data.completedAtMs >= data.startedAtMs &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidChatMessage(data, roomId) {
+      return data.roomId == roomId &&
+             data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128 &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 50 &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 400 &&
+             data.badge in ['Pioneer', 'Miner', 'Team Lead'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    // Private User Profile, Mining State & Balance Ledger
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId', 'fullName', 'email', 'referralCode',
+                         'balance', 'totalMined', 'teamEarnings',
+                         'miningActive', 'miningStartedAtMs', 'miningEndsAtMs',
+                         'lastClaimedAtMs', 'totalSessionsCompleted',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'fullName', 'email', 'referralCode', 'referredByCode',
+                         'balance', 'totalMined', 'teamEarnings',
+                         'miningActive', 'miningStartedAtMs', 'miningEndsAtMs',
+                         'lastClaimedAtMs', 'totalSessionsCompleted',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().balance == 0 &&
+                       incoming().totalMined == 0 &&
+                       incoming().teamEarnings == 0 &&
+                       incoming().miningActive == false &&
+                       incoming().totalSessionsCompleted == 0;
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().referralCode == existing().referralCode &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Action 1: Update profile name
+                         incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'updatedAt']) ||
+                         // Action 2: Start 24-hour mining session
+                         (
+                           existing().miningActive == false &&
+                           incoming().miningActive == true &&
+                           incoming().miningEndsAtMs > incoming().miningStartedAtMs &&
+                           (incoming().miningEndsAtMs - incoming().miningStartedAtMs) <= 86400000 &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'miningActive', 'miningStartedAtMs', 'miningEndsAtMs', 'updatedAt'
+                           ])
+                         ) ||
+                         // Action 3: Claim completed 24-hour session (max 2 MKT tokens per day)
+                         (
+                           existing().miningActive == true &&
+                           incoming().miningActive == false &&
+                           incoming().balance >= existing().balance &&
+                           (incoming().balance - existing().balance) <= 2.0001 &&
+                           incoming().totalMined >= existing().totalMined &&
+                           (incoming().totalMined - existing().totalMined) <= 2.0001 &&
+                           incoming().totalSessionsCompleted == existing().totalSessionsCompleted + 1 &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'miningActive', 'miningStartedAtMs', 'miningEndsAtMs',
+                             'balance', 'totalMined', 'lastClaimedAtMs',
+                             'totalSessionsCompleted', 'updatedAt'
+                           ])
+                         ) ||
+                         // Action 4: Sync verified referral team earnings
+                         (
+                           incoming().teamEarnings >= existing().teamEarnings &&
+                           incoming().balance >= existing().balance &&
+                           (incoming().teamEarnings - existing().teamEarnings) <= 50.0 &&
+                           (incoming().balance - existing().balance) <= 50.0 &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'teamEarnings', 'balance', 'updatedAt'
+                           ])
+                         )
+                       );
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // Subcollection: Team Members referred by this user
+      match /teamMembers/{memberId} {
+        allow get: if isOwner(userId) && isValidId(memberId);
+        allow list: if isOwner(userId);
+
+        allow create: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(memberId) &&
+                         isValidTeamMember(incoming()) &&
+                         incoming().keys().hasAll(['memberUid', 'memberName', 'active', 'bonusEarned', 'createdAt']) &&
+                         incoming().keys().hasOnly(['memberUid', 'memberName', 'active', 'bonusEarned', 'createdAt']) &&
+                         (
+                           (request.auth.uid == userId) ||
+                           (request.auth.uid == memberId && incoming().memberUid == request.auth.uid && incoming().bonusEarned <= 0.5)
+                         );
+
+        allow update: if isOwner(userId) &&
+                         isValidId(memberId) &&
+                         isValidTeamMember(incoming()) &&
+                         incoming().memberUid == existing().memberUid &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['memberName', 'active']);
+
+        allow delete: if isOwner(userId) && isValidId(memberId);
+      }
+
+      // Subcollection: Immutable completed mining history
+      match /miningHistory/{sessionId} {
+        allow get: if isOwner(userId) && isValidId(sessionId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(sessionId) &&
+                         isValidMiningSession(incoming(), userId) &&
+                         incoming().keys().hasAll(['userId', 'amount', 'startedAtMs', 'completedAtMs', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'amount', 'startedAtMs', 'completedAtMs', 'createdAt']);
+
+        allow update, delete: if false;
+      }
+    }
+
+    // Public-lookup Referral Code Registry (strictly no PII/email; direct get only, no list scraping)
+    match /referralCodes/{code} {
+      allow get: if isSignedIn() && isValidReferralCodeStr(code);
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       isValidReferralCodeStr(code) &&
+                       isValidReferralCodeDoc(incoming(), code) &&
+                       incoming().ownerUid == request.auth.uid &&
+                       incoming().keys().hasAll(['code', 'ownerUid', 'ownerName', 'createdAt']) &&
+                       incoming().keys().hasOnly(['code', 'ownerUid', 'ownerName', 'createdAt']);
+
+      allow update, delete: if false;
+    }
+
+    // Community Chat Room ('global') - no PII/email stored
+    match /chatRooms/{roomId}/messages/{messageId} {
+      allow get: if isSignedIn() && roomId == 'global' && isValidId(messageId);
+      allow list: if isSignedIn() && roomId == 'global' && resource.data.roomId == 'global';
+
+      allow create: if isSignedIn() &&
+                       roomId == 'global' &&
+                       isValidId(messageId) &&
+                       isValidChatMessage(incoming(), roomId) &&
+                       incoming().senderUid == request.auth.uid &&
+                       incoming().keys().hasAll(['roomId', 'senderUid', 'senderName', 'text', 'badge', 'createdAt']) &&
+                       incoming().keys().hasOnly(['roomId', 'senderUid', 'senderName', 'text', 'badge', 'createdAt']);
+
+      allow update: if false;
+      allow delete: if isSignedIn() && roomId == 'global' && isValidId(messageId) && existing().senderUid == request.auth.uid;
+    }
+  }
+}

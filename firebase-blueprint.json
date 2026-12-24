@@ -1,0 +1,116 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated MKT Network miner profile, token balances, and active 24-hour mining session state.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "fullName": { "type": "string", "description": "Display name shown on profile and chat." },
+        "email": { "type": "string", "description": "Private user email address." },
+        "referralCode": { "type": "string", "description": "Unique immutable invite code for sharing." },
+        "referredByCode": { "type": "string", "description": "Optional invite code entered during signup." },
+        "balance": { "type": "number", "description": "Current confirmed MKT token balance." },
+        "totalMined": { "type": "number", "description": "Cumulative personal MKT mined across 24-hour sessions." },
+        "teamEarnings": { "type": "number", "description": "Bonus MKT earned from referral team members." },
+        "miningActive": { "type": "boolean", "description": "True while a 24-hour mining session is running." },
+        "miningStartedAtMs": { "type": "integer", "description": "Epoch milliseconds when current mining session began." },
+        "miningEndsAtMs": { "type": "integer", "description": "Epoch milliseconds when current mining session completes." },
+        "lastClaimedAtMs": { "type": "integer", "description": "Epoch milliseconds of the last claimed daily reward." },
+        "totalSessionsCompleted": { "type": "integer", "description": "Total completed 24-hour sessions." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp set with FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last update timestamp set with FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "userId",
+        "fullName",
+        "email",
+        "referralCode",
+        "balance",
+        "totalMined",
+        "teamEarnings",
+        "miningActive",
+        "miningStartedAtMs",
+        "miningEndsAtMs",
+        "lastClaimedAtMs",
+        "totalSessionsCompleted",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ReferralCode": {
+      "title": "ReferralCode",
+      "description": "Publicly resolvable referral code record containing no PII (no email).",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "description": "Uppercase referral code matching document ID." },
+        "ownerUid": { "type": "string", "description": "UID of the referring user." },
+        "ownerName": { "type": "string", "description": "Display name of the referring user." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp of creation." }
+      },
+      "required": ["code", "ownerUid", "ownerName", "createdAt"]
+    },
+    "TeamMember": {
+      "title": "TeamMember",
+      "description": "A pioneer who joined via the owner's referral link.",
+      "type": "object",
+      "properties": {
+        "memberUid": { "type": "string", "description": "Firebase Auth UID of the invited member." },
+        "memberName": { "type": "string", "description": "Display name of the invited member." },
+        "active": { "type": "boolean", "description": "Whether the member is currently active." },
+        "bonusEarned": { "type": "number", "description": "Referral bonus MKT credited for this member." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp when joined." }
+      },
+      "required": ["memberUid", "memberName", "active", "bonusEarned", "createdAt"]
+    },
+    "MiningSession": {
+      "title": "MiningSession",
+      "description": "Immutable record of a completed 24-hour mining session capped at 2 MKT.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "amount": { "type": "number", "description": "MKT reward claimed (max 2.0 per day)." },
+        "startedAtMs": { "type": "integer", "description": "Epoch ms session started." },
+        "completedAtMs": { "type": "integer", "description": "Epoch ms session ended." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp of claim." }
+      },
+      "required": ["userId", "amount", "startedAtMs", "completedAtMs", "createdAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Message posted in the MKT Network global pioneer chat room.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string", "description": "Room identifier ('global')." },
+        "senderUid": { "type": "string", "description": "Author Firebase Auth UID." },
+        "senderName": { "type": "string", "description": "Display name of sender (no PII email)." },
+        "text": { "type": "string", "description": "Message text content." },
+        "badge": { "type": "string", "enum": ["Pioneer", "Miner", "Team Lead"], "description": "Display badge." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp when sent." }
+      },
+      "required": ["roomId", "senderUid", "senderName", "text", "badge", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account, mining balance, and 24-hour mining session state."
+    },
+    "/referralCodes/{code}": {
+      "schema": { "$ref": "#/entities/ReferralCode" },
+      "description": "Direct-get referral code registry without PII."
+    },
+    "/users/{userId}/teamMembers/{memberId}": {
+      "schema": { "$ref": "#/entities/TeamMember" },
+      "description": "Invited team members under the owner's referral network."
+    },
+    "/users/{userId}/miningHistory/{sessionId}": {
+      "schema": { "$ref": "#/entities/MiningSession" },
+      "description": "Immutable completed 24-hour mining rewards history."
+    },
+    "/chatRooms/{roomId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Global pioneer community chat messages."
+    }
+  }
+}

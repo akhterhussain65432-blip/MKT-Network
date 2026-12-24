@@ -1,0 +1,73 @@
+<resources>
+    <string name="app_name">MKT Network</string>
+    <string name="brand_tagline">Connect The World</string>
+    <string name="splash_loading">Connecting to MKT Network…</string>
+
+    <string name="register_title">Create Account</string>
+    <string name="register_subtitle">Join MKT Network to claim daily MKT tokens.</string>
+    <string name="label_full_name">Full Name</string>
+    <string name="label_email">Email Address</string>
+    <string name="label_referral_optional">Referral Code (Optional)</string>
+    <string name="button_register">REGISTER</string>
+    <string name="register_switch_prompt">Already have an account?</string>
+    <string name="action_login">Login</string>
+    <string name="auth_google_note">Secured with Google Sign-In &amp; Firebase</string>
+
+    <string name="login_title">Welcome Back</string>
+    <string name="login_subtitle">Continue claiming daily MKT tokens and connect with your team.</string>
+    <string name="button_login">LOGIN</string>
+    <string name="login_switch_prompt">Don\'t have an account?</string>
+    <string name="action_register">Register</string>
+
+    <string name="nav_home">Home</string>
+    <string name="nav_team">Team</string>
+    <string name="nav_chat">Chat</string>
+    <string name="nav_profile">Profile</string>
+
+    <string name="balance_label">Your Balance</string>
+    <string name="mkt_unit">MKT</string>
+    <string name="mining_speed_label">Token Speed</string>
+    <string name="mining_speed_value">0.08 MKT / hr</string>
+    <string name="daily_cap_label">Daily Token Cap</string>
+    <string name="daily_cap_value">2.00 MKT / 24h</string>
+    <string name="tap_to_mine">MKT\nCLAIM TOKEN</string>
+    <string name="mining_active_label">MKT\nCLAIM TOKEN</string>
+    <string name="claim_reward_label">MKT\nCLAIM TOKEN</string>
+    <string name="ready_to_start">MKT Claim Token runs every 24 hours to credit 2.00 MKT automatically.</string>
+    <string name="remaining_suffix">remaining</string>
+
+    <string name="team_title">MKT Network</string>
+    <string name="team_subtitle">Invite friends to earn +0.50 MKT bonus per friend.</string>
+    <string name="label_referral_link">My Referral Link</string>
+    <string name="label_total_members">Total Team Members</string>
+    <string name="label_team_earnings">My Earning from Team</string>
+    <string name="button_invite_friends">Invite Friends</string>
+    <string name="action_copy">Copy</string>
+    <string name="copied_snackbar">Referral link copied</string>
+    <string name="team_empty_title">Your team is just getting started</string>
+    <string name="team_empty_subtitle">Share your referral code to invite friends and track live bonus earnings.</string>
+
+    <string name="chat_title">MKT Chat</string>
+    <string name="chat_subtitle">Global MKT Network Community</string>
+    <string name="chat_placeholder">Message MKT Network…</string>
+    <string name="chat_empty_title">Start the conversation</string>
+    <string name="chat_empty_subtitle">Say hello to fellow MKT Network members today.</string>
+
+    <string name="profile_title">Profile</string>
+    <string name="label_total_balance">Total Balance</string>
+    <string name="label_total_mined">Total Claimed</string>
+    <string name="label_sessions_completed">Cycles Completed</string>
+    <string name="label_referral_code">Your Invite Code</string>
+    <string name="button_logout">LOGOUT</string>
+    <string name="button_save">Save</string>
+    <string name="action_edit_name">Edit Name</string>
+    <string name="history_title">Recent Token Claims</string>
+    <string name="history_empty">Your claimed MKT tokens will appear here automatically.</string>
+
+    <string name="cd_mkt_coin">MKT Network golden coin emblem</string>
+    <string name="cd_mining_button">MKT Claim Token button</string>
+    <string name="cd_copy_referral">Copy referral link</string>
+    <string name="cd_share_referral">Share invite link with friends</string>
+    <string name="cd_send_message">Send chat message</string>
+    <string name="cd_delete_message">Delete message</string>
+</resources>
